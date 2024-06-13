@@ -6,7 +6,7 @@ nsga2
 run-temp.txt
 .hie
 *.out
-
+*.hie
 
 ### Python ###
 
@@ -139,3 +139,7 @@ dmypy.json
 
 *.pdf
 *.mix
+*.tix
+*.out
+temp
+GetTCTraces

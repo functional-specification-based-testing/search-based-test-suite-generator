@@ -10,18 +10,18 @@ from pymoo.optimize import minimize
 
 from haskell_adaptor import ArrayDecoder, save_test_suite_feed
 
-MAX_PRICE = 10
-MAX_QTY = 10
-MAX_MODAL_QTY = 3
+MAX_PRICE = 4
+MAX_QTY = 4
+MAX_MODAL_QTY = 2
 ORD_ENCODED_SIZE = 9
-MAX_TC_SIZE = 10
-MAX_TS_SIZE = 40
-BROKER_NUMBERS = 5
-SHAREHOLDER_NUMBERS = 10
-MIN_CREDIT = 50
-MAX_CREDIT = 200
-MIN_SHARE = 5
-MAX_SHARE = 20
+MAX_TC_SIZE = 30
+MAX_TS_SIZE = 1
+BROKER_NUMBERS = 3
+SHAREHOLDER_NUMBERS = 3
+MIN_CREDIT = 10
+MAX_CREDIT = 50
+MIN_SHARE = 2
+MAX_SHARE = 15
 
 upperbound = np.array \
         (
@@ -74,7 +74,7 @@ decoder = ArrayDecoder(BROKER_NUMBERS, SHAREHOLDER_NUMBERS, ORD_ENCODED_SIZE, MA
 class ProblemSpecification(ElementwiseProblem):
     def __init__(self):
         super().__init__(
-            n_var=4280,
+            n_var=278,
             n_obj=2,
             n_constr=0,
             xl=lowerbound,
@@ -153,17 +153,20 @@ algorithm = NSGA2(
     mutation=get_mutation("int_pm", eta=20),
     eliminate_duplicates=True
 )
-
-termination = get_termination("n_gen", 20)
-res = minimize(ProblemSpecification(),
-               algorithm,
-               termination,
-               seed=1,
-               save_history=True,
-               verbose=True)
-
-pathlib.Path("nsga2/").mkdir(parents=True, exist_ok=True)
-for i in range(len(res.X)):
-    ts = decoder.decode_ts(res.X[i])
-    print(str(i) + str(res.F[i]))
-    save_test_suite_feed(ts, "nsga2/nsga2-" + str(i) + ".out")
+for iteration in range(20):
+    termination = get_termination("n_gen", 200)
+    res = minimize(ProblemSpecification(),
+                   algorithm,
+                   termination,
+                   seed=iteration,
+                   save_history=True,
+                   verbose=True)
+    folder_path = "nsga2-" + str(iteration) + "/"
+    pathlib.Path(folder_path).mkdir(parents=True, exist_ok=True)
+    for i in range(len(res.X)):
+        print(str(i) + " -> " + str(res.F[i]))
+    for i in range(len(res.X)):
+        ts = decoder.decode_ts(res.X[i])
+        print("\n\n".join(map(lambda tc: repr(tc), ts)))
+        save_test_suite_feed(ts, folder_path + "nsga2-" + str(i) + ".out")
+        print("---------------------------------------")

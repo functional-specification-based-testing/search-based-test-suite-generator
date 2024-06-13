@@ -2,7 +2,7 @@ import re
 import subprocess
 from dataclasses import dataclass, astuple
 
-TMP_FILE_ADDR = "/tmp/wdajdjkposlf-nsga2"
+TMP_FILE_ADDR = "/tmp/wdajdjkposlf-nsga2-30-orders"
 TRACE_CALC_ADDR = "./GetTCTraces --traces "
 TRACE_FEDD_ADDR = "./GetTCTraces --trades "
 COVERAGE_ADDR = "hpc report GetTCTraces"
