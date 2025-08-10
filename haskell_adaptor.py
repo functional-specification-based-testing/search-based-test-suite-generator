@@ -39,52 +39,96 @@ class TestCase:
         # self.test_case = self.gen_test_case_feed().split("\n")
 
     @staticmethod
+    def _translate_order(order):
+        orderType = "LimitOrder" if order.disclosed_qty == 0 else "IcebergOrder"
+        return '{{"tag": "{orderType}", "oid": 0, "brid": {brid}, "shid": {shid}, "price": {price}, "quantity": {quantity} , "side": "{side}", "minQty": {minQty}, "fillAndKill": {fak}{icebergSpec} }}'.format(
+            brid=order.broker_id,
+            shid=order.shareholder_id,
+            price=order.price,
+            quantity=order.qty,
+            side="Buy" if order.side else "Sell",
+            minQty=order.min_qty,
+            fak="true" if order.fak else "false",
+            orderType=orderType,
+            icebergSpec=', "disclosedQty": {disclosedQty}, "visibleQty": {disclosedQty}'.format(disclosedQty=order.disclosed_qty) if order.disclosed_qty > 0 else ""
+        )
+
+    @staticmethod
     def _translate_new_ord(order):
-        return "NewOrderRq\t%s" % "\t".join([str(spec) for spec in list(astuple(order))[1:]])
+        return '{{"tag": "NewOrderRq", "order": {translatedOrder} }}'.format(
+            translatedOrder=TestCase._translate_order(order)
+        )
 
     @staticmethod
     def _translate_replace_ord(order, original_id):
-        return "ReplaceOrderRq\t%s" % "\t".join([str(spec) for spec in [original_id] + list(astuple(order))[1:]])
+        return '{{"tag": "ReplaceOrderRq", "oldOid": {oldOid}, "order": {translatedOrder} }}'.format(
+            oldOid=original_id,
+            translatedOrder=TestCase._translate_order(order)
+        )
 
     @staticmethod
     def _translate_cancel_ord(order, original_id):
-        return "CancelOrderRq\t%s" % "\t".join([str(spec) for spec in [original_id, order.side]])
+        return '{{"tag": "CancelOrderRq", "rqId": 0, "oldOid": {oldOid}, "oldSide": "{side}" }}'.format(
+            oldOid=original_id,
+            side="Buy" if order.side else "Sell"
+        )
 
     @staticmethod
     def _translate_credit(broker, credit):
-        return "SetCreditRq\t%d\t%d" % (broker + 1, credit)
+        # return "SetCreditRq\t%d\t%d" % (broker + 1, credit)
+        return '{{"tag": "SetCreditRq", "broker": {brid}, "credit": {cr} }}'.format(
+            brid=broker + 1,
+            cr=credit
+        )
 
     @staticmethod
     def _translate_share(shareholder, share):
-        return "SetOwnershipRq\t%d\t%d" % (shareholder + 1, share)
+        return '{{"tag": "SetOwnershipRq", "shareholder": {shid}, "shares": {sh} }}'.format(
+            shid=shareholder + 1,
+            sh=share
+        )
 
     @staticmethod
     def _translate_reference_price(reference_price):
-        return "SetReferencePriceRq\t%d" % (reference_price)
+        return '{{"tag": "SetReferencePriceRq", "newReferencePrice": {rp} }}'.format(
+            rp=reference_price
+        )
 
     @staticmethod
     def _translate_static_price_band_upper_limit(limit):
-        return "SetStaticPriceBandUpperLimitRq\t%0.2f" % (limit)
+        return '{{"tag": "SetStaticPriceBandUpperLimitRq", "newStaticPriceBandUpperLimit": {ul} }}'.format(
+            ul=limit
+        )
 
     @staticmethod
     def _translate_static_price_band_lower_limit(limit):
-        return "SetStaticPriceBandLowerLimitRq\t%0.2f" % (limit)
+        return '{{"tag": "SetStaticPriceBandLowerLimitRq", "newStaticPriceBandLowerLimit": {ll} }}'.format(
+            ll=limit
+        )
 
     @staticmethod
     def _translate_tick_size(price):
-        return "SetTickSizeRq\t%d" % (price)
+        return '{{"tag": "SetTickSizeRq", "newTickSize": {ts} }}'.format(
+            ts=price
+        )
 
     @staticmethod
     def _translate_lot_size(qty):
-        return "SetLotSizeRq\t%d" % (qty)
+        return '{{"tag": "SetLotSizeRq", "newLotSize": {ls} }}'.format(
+            ls=qty
+        )
 
     @staticmethod
     def _translate_ownership_upper_limit(limit):
-        return "SetOwnershipUpperLimitRq\t%0.2f" % (limit)
+        return '{{"tag": "SetOwnershipUpperLimitRq", "newOwnershipUpperLimit": {oul} }}'.format(
+            oul=limit
+        )
 
     @staticmethod
     def _translate_total_shares(shares):
-        return "SetTotalSharesRq\t%d" % (shares)
+        return '{{"tag": "SetTotalSharesRq", "newTotalShares": {ts} }}'.format(
+            ts=shares
+        )
 
     def _translate_ord(self, order):
         raw_original_id = order.order_id
@@ -101,7 +145,8 @@ class TestCase:
             return TestCase._translate_cancel_ord(order, original_id)
 
     def _translate(self):
-        return "\n".join(sum([
+        # return "\n".join(sum([
+        return "[" + ",".join(sum([
             [TestCase._translate_credit(broker, credit) for (broker, credit) in enumerate(self.credits)],
             [TestCase._translate_share(shareholder, share) for (shareholder, share) in enumerate(self.shares)],
             [TestCase._translate_reference_price(self.reference_price)],
@@ -112,7 +157,7 @@ class TestCase:
             [TestCase._translate_ownership_upper_limit(0.2)],
             [TestCase._translate_total_shares(100)],
             [self._translate_ord(order) for order in self.ords],
-        ], []))
+        ], [])) + "]\n"
 
     # use this when you want to count the number of unique traces generated
     # def _calc_test_case_trace(self):
@@ -269,6 +314,7 @@ def get_data_coverage():
 
 
 def gen_test_suite_feed(ts):
+    # return "[\n" + ",".join(map(lambda tc: tc.gen_test_case_feed(), ts)) + "\n" + "]\n"
     return "\n".join([
         str(len(ts)),
         "".join(map(lambda tc: tc.gen_test_case_feed(), ts)),

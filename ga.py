@@ -1,99 +1,114 @@
 #!/usr/bin/env python3
-
-
-from sys import argv, stderr
+import pathlib
+import json
 
 import numpy as np
-from geneticalgorithm import geneticalgorithm as ga
+from pymoo.algorithms.moo.nsga2 import NSGA2
+from pymoo.core.problem import ElementwiseProblem
+from pymoo.factory import get_sampling, get_crossover, get_mutation
+from pymoo.factory import get_termination
+from pymoo.optimize import minimize
 
-from haskell_adaptor import ArrayDecoder, save_test_suite_feed
+class Item:
+  def __init__(self, min, max, count=1):
+    self.min = min
+    self.max = max
+    self.count = count
 
-MAX_PRICE = 10
-MAX_QTY = 10
-MAX_MODAL_QTY = 3
-ORD_ENCODED_SIZE = 9
-MAX_TC_SIZE = 10
-MAX_TS_SIZE = 40
-BROKER_NUMBERS = 5
-SHAREHOLDER_NUMBERS = 10
-MIN_CREDIT = 50
-MAX_CREDIT = 200
-MIN_SHARE = 5
-MAX_SHARE = 20
+  def lowerbound(self):
+    return [self.min] * self.count
+  def upperbound(self):
+    return [self.max] * self.count
+  def decode(self, chromosome):
+    return chromosome[:self.count], chromosome[self.count:]     
 
-VERBOSE = False
+class Composite:
+  def __init__(self, items, count):
+    self.count = count
+    self.items = items
+  
+  def lowerbound(self):
+    return sum((item.lowerbound() for item in self.items.values()), []) * self.count
+  def upperbound(self):
+    return sum((item.upperbound() for item in self.items.values()), []) * self.count
+  def decode(self, chromosome):
+    result = []
+    for i in range(self.count):
+      result1 = {}
+      for key, value in self.items.items():
+        print(key, value)
+        decoded, chromosome = value.decode(chromosome)
+        result1[key] = decoded
+      result.append(result1)
+    return chromosome, result
 
-algorithm_param = {
-    'max_num_iteration': 1000,
-    'population_size': 100,
-    'mutation_probability': 0.1,
-    'elit_ratio': 0.01,
-    'crossover_probability': 0.5,
-    'parents_portion': 0.3,
-    'crossover_type': 'uniform',
-    'max_iteration_without_improv': None
-}
+# class TestSuiteSpec(Composite):
+#   def __init__(self, items, count):
+#     super().__init__(items, count)
 
+#   def decode(self, chromosome)    
 
-def main():
-    def fitness(ts_encoded):
-        traces = list(map(lambda tc: tc.traces, decoder.decode_ts(ts_encoded)))
-        ts_size = len(traces)
-        print("traces are: " + str(traces))
-        score = sum(traces)
-        print('score is: ' + str(score))
-        # covered_stmts = set(chain(*traces))
-        # score = 5 * len(covered_stmts) - 1 * ts_size
-        # coverage = get_coverage()
-        # score = int(coverage.branch) + int(coverage.statement) + int(coverage.expression)
-        # if VERBOSE:
-        #     print(ts_size, len(covered_stmts), score)
-        return int(score)
+BROKER_COUNT=3
+SHAREHOLDER_COUNT=3
 
-    if len(argv) != 2:
-        print("usage:\t%s <output feed file>" % argv[0], file=stderr)
-        exit(2)
+MAX_PRICE=4
+MAX_QUANTITY=4
+MAX_MIN_QTY=2
+MAX_DISCLOSED_QTY=2
 
-    decoder = ArrayDecoder(BROKER_NUMBERS, SHAREHOLDER_NUMBERS, ORD_ENCODED_SIZE, MAX_TC_SIZE, MAX_TS_SIZE)
+MAX_TC_SIZE=30
+MAX_TS_SIZE=1
 
-    varbound = np.array((
-                                [(0, 1)]
-                                + [(MIN_CREDIT, MAX_CREDIT)] * BROKER_NUMBERS
-                                + [(MIN_SHARE, MAX_SHARE)] * SHAREHOLDER_NUMBERS
-                                + [(0, MAX_PRICE)]  # reference price
-                                + [
-                                    (0, MAX_TC_SIZE * 3 - 1),  # order ID
-                                    (1, BROKER_NUMBERS),  # broker ID
-                                    (1, SHAREHOLDER_NUMBERS),  # shareholder ID
-                                    (0, MAX_PRICE),  # price
-                                    (0, MAX_QTY),  # quantity
-                                    (0, 1),  # side (is BUY)
-                                    (0, MAX_MODAL_QTY),  # minimum quantity
-                                    (0, 1),  # FAK (is FAK)
-                                    (0, MAX_MODAL_QTY),  # disclosed quantitys
-                                ] * MAX_TC_SIZE
-                        ) * MAX_TS_SIZE)
-    model = ga(function=lambda x: -fitness(x), dimension=(MAX_TS_SIZE * decoder.tc_encoded_size),
-               variable_type='int', variable_boundaries=varbound,
-               convergence_curve=False,
-               algorithm_parameters=algorithm_param
-               )
+OT_LIMIT=0
+OT_ICEBERG=OT_LIMIT+1
+OT_MARKET=OT_ICEBERG+1
+ORDER_TYPE_COUNT=OT_MARKET+1
 
-    model.run()
+SELL=0
+BUY=1
 
-    best_variable = model.output_dict.get('variable')
-    best_function = model.output_dict.get('function')
-
-    # best_variable, best_function, report =
-
-    # print("")
-    ts = decoder.decode_ts(best_variable)
-    print("%d tests" % len(ts))
-    # print("%d stmts" % len(set(chain(*map(lambda tc: tc.traces, ts)))))
-    # print("report: %s" % report)
-    print("\n\n".join(map(lambda tc: repr(tc), ts)))
-    save_test_suite_feed(ts, argv[1])
+chromosome_spec = Composite({
+  "test_suite": Composite({
+    "include": Item(min=0, max=1),
+    "credits": Item(min=10, max=50, count=BROKER_COUNT),
+    "shares": Item(min=2, max=15, count=SHAREHOLDER_COUNT),
+    "reference_price": Item(min=0, max=MAX_PRICE),
+    "test_cases": Composite({
+      "order_type": Item(min=1, max=ORDER_TYPE_COUNT),
+      "order_id": Item(min=0, max=MAX_TC_SIZE*3-1), # why?
+      "broker_id": Item(min=1, max=BROKER_COUNT),
+      "shareholder_id": Item(min=1, max=SHAREHOLDER_COUNT),
+      "price": Item(min=0, max=MAX_PRICE),
+      "quantity": Item(min=0, max=MAX_QUANTITY),
+      "side": Item(min=SELL, max=BUY),
+      "minimum_quantity": Item(min=0, max=MAX_MIN_QTY),
+      "fill_and_kill": Item(min=0, max=1),
+      "disclosed_quantity": Item(min=0, max=MAX_DISCLOSED_QTY)
+    }, count=MAX_TC_SIZE)
+  }, count=MAX_TS_SIZE)
+}, count=1)
 
 
-if __name__ == '__main__':
-    main()
+x = chromosome_spec.decode(chromosome_spec.lowerbound())
+print(x)
+
+# class ProblemSpecification(ElementwiseProblem):
+#   def __init__(self, chromosome_spec):
+#     super().__init__(
+#       n_var=278,
+#       n_obj=2,
+#       n_constr=0,
+#       xl=np.array(chromosome_spec.lowerbound()),
+#       xu=np.array(chromosome_spec.upperbound())
+#     )
+#     self.chromosome_spec = chromosome_spec
+
+#   def _evaluate(self, x, out, *args, **kwargs):
+#     test_suite = decoder.decode_ts(x)
+#     du_coverage = 0
+#     expression_coverage = 0
+#     for tc in test_suite:
+#       du_coverage += int(tc.traces)
+#       expression_coverage += int(tc.structural_coverage.expression)
+
+#     out["F"] = [-du_coverage, -expression_coverage]
